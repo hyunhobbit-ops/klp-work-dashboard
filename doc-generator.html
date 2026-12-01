@@ -841,7 +841,7 @@ function switchMode(mode){
 
 /* === DC TABS === */
 function showDcTab(tab){
-  if(tab==='preview'){if(!validate())return;buildDoc()}
+  if(tab==='preview'){if(!validate()&&!window._klpForcePreview)return;buildDoc()}
   if(tab==='history')loadHistory();
   if(tab!=='history'){var sb=document.getElementById('historySummaryBar');if(sb)sb.classList.add('hidden')}
   ['dcForm','dcPreview','dcHistory'].forEach(function(v){document.getElementById(v).classList.add('hidden')});
@@ -854,7 +854,7 @@ function showDcTab(tab){
 
 /* === WR TABS === */
 function showWrTab(tab){
-  if(tab==='preview'){if(!validateWr())return;buildWrDoc()}
+  if(tab==='preview'){if(!validateWr()&&!window._klpForcePreview)return;buildWrDoc()}
   if(tab==='history'){loadHistory();}
   if(tab!=='history'){var sb=document.getElementById('historySummaryBar');if(sb)sb.classList.add('hidden')}
   ['wrForm','wrPreview'].forEach(function(v){document.getElementById(v).classList.add('hidden')});
@@ -2442,7 +2442,9 @@ window.klpDocReady=null;
     if(r.status==='제작진행표'){showPsTab('preview');await new Promise(function(ok){setTimeout(ok,600);});return await psDocOptions();}
     if(r.status==='해외작업요청서'){showPoTab('preview');await (_poBuilt||Promise.resolve());await new Promise(function(ok){setTimeout(ok,500);});return await poDocOptions();}
     var isWr=r.status==='작업요청서';
-    if(isWr)showWrTab('preview');else showDcTab('preview');
+    /* 저장된 문서는 필수 칸(납기·단가 등)이 비어 있어도 그대로 그림 — 안 그러면 미리보기가 안 만들어져 빈 종이가 찍힘 (2026-12-01) */
+    window._klpForcePreview=true;
+    try{if(isWr)showWrTab('preview');else showDcTab('preview');}finally{window._klpForcePreview=false;}
     await new Promise(function(ok){setTimeout(ok,600);});
     return await sendDocOptions(isWr?'wr':'dc');
   })();
@@ -2482,12 +2484,12 @@ window.klpDocReady=null;
     var r=res[0];
     await loadRecord(r.id);
     await new Promise(function(resolve){setTimeout(resolve,400);});
+    window._klpForcePreview=true;   /* 필수 칸이 비어 있어도 저장된 그대로 내려받기 */
+    try{if(r.status==='작업요청서')showWrTab('preview');else showDcTab('preview');}finally{window._klpForcePreview=false;}
     if(r.status==='작업요청서'){
-      showWrTab('preview');
       await new Promise(function(resolve){setTimeout(resolve,600);});
       await dlWr(fmt);
     }else{
-      showDcTab('preview');
       await new Promise(function(resolve){setTimeout(resolve,600);});
       await dl(fmt);
     }

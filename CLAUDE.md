@@ -426,3 +426,5 @@
 - **escape + `\n→<br>`**: escape 먼저, 그 다음 newline 치환 (`escHtml(text).replace(/\n/g,'<br>')`). 순서 반대면 `<br>`까지 escape됨
 - **URL 검증** (`app.js:isSafeUrl`): http/https/mailto/tel 또는 상대 경로만 허용. URL 입력 받는 새 기능 추가 시 저장+렌더 양쪽에서 호출
 - **inline onclick 지양**: 사용자 입력 문자열을 인자로 받는 inline `onclick="fn('${userInput}')"` 패턴은 escape fragile (backslash 우회). data-* + 위임 리스너로 전환 (`app.js:_urlShortcutClickHandler` 참조)
+
+- **문서 미리보기 빈 종이 (2026-12-01 수정)**: 상담 화면 '국내 진행' 디자인확인서·작업요청서 썸네일은 `getSavedDoc` → 숨은 iframe `doc-generator.html#render-문서번호`에서 html2canvas. 예전엔 `showDcTab/showWrTab('preview')`가 필수 칸(납기·단가·수령인 등) 검사에 걸리면 미리보기를 안 만들어 빈 종이가 찍혔음 → 숨은 그리기(#render-)와 자동 다운로드(#dl-)는 `window._klpForcePreview`로 검사를 건너뛰고 저장된 그대로 그림.
