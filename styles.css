@@ -7326,3 +7326,34 @@ button.sc-kpi{cursor:pointer}
 .gs-prod td.gs-l.sub{white-space:nowrap}
 .gs-orders td.gs-items div + div{margin-top:2px}
 .gs-orders td.gs-items .gs-raw{font-weight:400; color:var(--gray-500); font-size:12px}
+
+/* ============================================================
+   글자 대비 올리기 (2026-12-06, Taste Skill 점검)
+   흰 바탕에서 회색·주황·빨강 작은 글씨가 대비 2~3.4라 잘 안 보였음 → 4.5 이상으로.
+   라이트 모드만. 로고 파랑(--blue)은 그대로, 파랑 바탕 위 글씨만 흰색으로.
+   ============================================================ */
+:root:not([data-theme="dark"]) {
+    --gray-400: #7d8794;      /* 옅은 안내 글씨 (기존 #b0b8c1, 대비 2.0 → 3.6) */
+    --gray-500: #66707d;      /* 설명 글씨 (기존 #8b95a1, 대비 3.0 → 5.0) */
+    --gray-600: #57606c;      /* gray-500보다 한 단계 진하게 유지 */
+    --label: #5f6875;
+    --text-tertiary: #66707d;
+    --orange: #c2410c;        /* 주황 꼬리표 글씨 (대비 2.6 → 4.9) */
+    --red: #d22c3a;           /* 빨강 지연·확인 필요 (대비 3.4 → 4.6) */
+}
+/* 연한 파랑 바탕 위 파랑 글씨 → 한 단계 진한 파랑 */
+:root:not([data-theme="dark"]) .nav-item.active,
+:root:not([data-theme="dark"]) .nav-item.active span,
+:root:not([data-theme="dark"]) .m-tabs button.on,
+:root:not([data-theme="dark"]) .hm-pill.blue { color: var(--blue-dark); }
+/* 파랑 바탕 위 연파랑 글씨 → 흰색 */
+.rail-btn { color: #fff; }
+.hm-kpi.main .s,
+.cash-tile.top span, .cash-tile.top small,
+.inqb-who button.on b, .inq-chip.on b,
+.inq-now:not(.done):not(.stopped) .inq-now-lab { color: #fff; }
+/* 오른쪽 아래 테마 버튼이 목록 끝을 가리지 않게: 작게, 구석으로, 본문 아래 여백 */
+.theme-toggle { width: 40px; height: 40px; right: 14px; bottom: 14px; }
+.main-wrap { padding-bottom: 64px; }
+.rail-area small { color: var(--gray-500); }
+:root:not([data-theme="dark"]) #greetingSub strong:not(.urgent) { color: var(--blue-dark); }
