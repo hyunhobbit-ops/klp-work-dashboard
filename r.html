@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>결과 전체 보기</title>
+<!-- 카카오톡 '나에게 보내기' 알림의 '전체 보기' 버튼용. 카카오 링크는 이 도메인만 열리므로 맥미니 결과 페이지로 넘긴다.
+     토큰은 # 뒤에 있어 Vercel 서버로 가지 않는다. 결과 페이지는 kakao-bot(server.mjs /routine/<토큰>)이 보여준다. -->
+<script>
+  var t = location.hash.slice(1);
+  if (/^[0-9a-f]{48}$/.test(t)) location.replace('https://kakao.klpkorea.cloud/routine/' + t);
+</script>
+</head>
+<body style="font-family:-apple-system,sans-serif;padding:24px">결과 주소가 올바르지 않아요.</body>
+</html>

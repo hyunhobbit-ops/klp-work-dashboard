@@ -10,7 +10,7 @@
 //   status     → { connected, talk_ok, nickname, last_sent_at, last_error }
 //   test       → 나챗방으로 시험 메시지
 //   disconnect → 카카오 연결 끊기 + 저장된 토큰 삭제
-// POST { action:'notify', items:[{name, text, url?}] } — 예약 발송용, 헤더 x-kakao-secret 필요
+// POST { action:'notify', items:[{name, text, url?, button?}] } — 예약 발송용, 헤더 x-kakao-secret 필요
 // POST { action:'digest', slot:'am'|'noon'|'pm', only?, dry?, force? } — 정기 알림 (pg_cron, 헤더 x-kakao-secret)
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || 'http://api-gw:8000'
@@ -119,12 +119,12 @@ async function freshToken(l: Link): Promise<string | null> {
 }
 
 // 나챗방으로 글 보내기 (text 200자 제한 — 넘으면 자름)
-async function sendMemo(l: Link, text: string, url?: string) {
+async function sendMemo(l: Link, text: string, url?: string, button?: string) {
   const token = await freshToken(l)
   if (!token) return { ok: false, error: '카카오 연결이 만료됐어요 — 다시 연결해 주세요' }
   const link = url && url.startsWith(SITE) ? url : SITE + '/'
   const body = text.length > 200 ? text.slice(0, 198) + '…' : text
-  const tpl = { object_type: 'text', text: body, link: { web_url: link, mobile_web_url: link }, button_title: '대시보드 열기' }
+  const tpl = { object_type: 'text', text: body, link: { web_url: link, mobile_web_url: link }, button_title: (button || '대시보드 열기').slice(0, 14) }
   const r = await kapi('/v2/api/talk/memo/default/send', token, { template_object: JSON.stringify(tpl) })
   if (r.ok && r.j.result_code === 0) {
     await sb(`kakao_links?profile_id=eq.${l.profile_id}`, { method: 'PATCH', body: JSON.stringify({ last_sent_at: new Date().toISOString(), last_error: '', talk_ok: true }) })
@@ -289,13 +289,13 @@ Deno.serve(async (req) => {
     if (action === 'notify') {
       const given = req.headers.get('x-kakao-secret') || ''
       if (!c.kakao_send_secret || !safeEq(given, c.kakao_send_secret)) return json({ error: 'unauthorized' }, 401)
-      const items: { name: string; text: string; url?: string }[] = Array.isArray(body.items) ? body.items : []
+      const items: { name: string; text: string; url?: string; button?: string }[] = Array.isArray(body.items) ? body.items : []
       const links: Link[] = await sb(`kakao_links?select=*&talk_ok=is.true`) || []
       const out: Record<string, unknown>[] = []
       for (const it of items) {
         const l = links.find(x => x.user_name === it.name)
         if (!l) { out.push({ name: it.name, ok: false, error: '카카오 미연결' }); continue }
-        out.push({ name: it.name, ...(await sendMemo(l, String(it.text || ''), it.url)) })
+        out.push({ name: it.name, ...(await sendMemo(l, String(it.text || ''), it.url, it.button ? String(it.button) : undefined)) })
       }
       return json({ ok: true, results: out })
     }
