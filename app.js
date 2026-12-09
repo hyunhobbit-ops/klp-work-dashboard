@@ -26623,11 +26623,12 @@ async function signRequestStart(ov, docNumber, d, opts, x) {
         const path = `${cid}/${crypto.randomUUID()}/original.jpg`;
         const up = await sb.storage.from('sign-docs').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
         if (up.error) throw up.error;
+        const drafts = await signUploadDrafts(docNumber, path.replace(/\/original\.jpg$/, ''));
         if (cur && cur.status === 'pending') await sb.from('sign_requests').update({ status: 'cancelled', closed_by: currentUser.name }).eq('id', cur.id).eq('status', 'pending');
         const v = opts.vars || {};
         const { data, error } = await sb.from('sign_requests').insert({
             doc_number: docNumber, title: opts.title || '', client_name: v['거래처'] || '', contact_name: v['담당자'] || '',
-            inquiry_id: x && x.id ? x.id : null, doc_image_path: path, doc_hash: hash, sign_box: box, created_by: currentUser.name,
+            inquiry_id: x && x.id ? x.id : null, doc_image_path: path, doc_hash: hash, sign_box: box, draft_paths: drafts, created_by: currentUser.name,
         }).select().single();
         if (error) throw error;
         ov._sign = data;
@@ -26640,12 +26641,34 @@ async function signRequestStart(ov, docNumber, d, opts, x) {
         if (btn) btn.disabled = false;
     }
 }
+// 디자인확인서에 넣은 시안 사진(원본 크기)을 서명 링크에서도 크게 볼 수 있게 같은 폴더에 올림
+async function signUploadDrafts(docNumber, folder) {
+    try {
+        const { data } = await sb.from('confirmations').select('images_data').eq('doc_number', docNumber).maybeSingle();
+        let d = data && data.images_data;
+        if (typeof d === 'string') d = JSON.parse(d);
+        // 문서 생성기가 원래 크기로 따로 올려 둔 시안이 있으면 그걸 씀 (2026-12-09 이후 저장한 디확)
+        const og = d && d.orig ? [d.orig.main, ...(d.orig.subs || [])].filter(Boolean) : [];
+        if (og.length) return og.slice(0, 12);
+        const urls = d ? [d.main, ...(d.subs || [])].filter(u => typeof u === 'string' && u.startsWith('data:image/')) : [];
+        const out = [];
+        for (let i = 0; i < urls.length && i < 12; i++) {
+            const blob = await (await fetch(urls[i])).blob();
+            const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+            const p = `${folder}/draft_${i + 1}.${ext}`;
+            const up = await sb.storage.from('sign-docs').upload(p, blob, { contentType: blob.type || 'image/jpeg', upsert: false });
+            if (!up.error) out.push(p);
+        }
+        return out;
+    } catch (e) { console.warn('시안 사진 올리기 실패', e); return []; }
+}
 function signOpenSend(r, opts, x) {
     const url = signUrlOf(r.token);
     if (!window.SendKit) { navigator.clipboard.writeText(url).then(() => showToast('서명 링크를 복사했어요')); return; }
     sendKitSetup();
     SendKit.open({
         docType: 'sign', title: opts.title, vars: Object.assign({}, opts.vars || {}, { '서명링크': url }), to: opts.to || {}, fileBase: opts.fileBase,
+        link: { label: '서명 링크', url },
         onSent: x ? async ({ channel, text }) => {
             const saved = await inqAddLog(x.id, { direction: 'out', channel, body: `[디자인확인서 서명 요청 발송]\n${text}` });
             if (!saved) throw new Error('기록 저장 실패');

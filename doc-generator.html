@@ -8,11 +8,44 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="send-kit.js?v=20261209a"></script>
+<script src="send-kit.js?v=20261209b"></script>
 <style>
 :root{--klp-blue:#3182f6;--klp-dark:#191f28;--klp-beige:#f2f4f6;--klp-light-blue:#e8f3ff;--klp-white:#FFFFFF;--klp-red:#f04452;--klp-border:#e5e8eb;--klp-orange:#f59e0b;--klp-orange-light:#fef9ee;--toss-gray-50:#f9fafb;--toss-gray-100:#f2f4f6;--toss-gray-200:#e5e8eb;--toss-gray-300:#d1d6db;--toss-gray-400:#b0b8c1;--toss-gray-500:#8b95a1;--toss-gray-600:#6b7684;--toss-gray-700:#4e5968;--toss-gray-800:#333d4b;--toss-gray-900:#191f28;--toss-radius:16px;--toss-shadow:0 2px 8px rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.06)}
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:'Noto Sans KR',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--toss-gray-100);color:var(--toss-gray-900);min-height:100vh;-webkit-font-smoothing:antialiased}
+
+/* 디자인확인서 원본 시안 보관 (2026-12-09) — 문서용 사진은 작게 줄여 저장하므로, 원래 크기(긴 변 2400px까지)를
+   비공개 버킷 sign-docs/<회사>/dc-orig/<지문>.jpg 에 따로 올려 둠. 전자서명 링크에서 고객이 '원본 시안'으로 봄.
+   DB에서 불러온 사진(작은 것)은 예전 경로(o.orig)를 그대로 씀. 실패해도 저장은 계속 */
+var _dcOrigCid=null;
+async function dcOrigUpload(o){
+  if(!o||!o.url)return null;
+  if(o.orig&&o.origOf===o.url)return o.orig;
+  if(!/^data:image\//.test(o.url))return null;
+  try{
+    if(_dcOrigCid==null){var c=await sbFetch('rpc/current_company_id','POST',{});_dcOrigCid=c;}
+    if(!_dcOrigCid)return null;
+    var img=await new Promise(function(ok,no){var i=new Image();i.onload=function(){ok(i)};i.onerror=no;i.src=o.url});
+    var w=img.naturalWidth,h=img.naturalHeight,k=Math.min(1,2400/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);
+    var cv=document.createElement('canvas');cv.width=w;cv.height=h;var cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,w,h);cx.drawImage(img,0,0,w,h);
+    var blob=await new Promise(function(ok){cv.toBlob(ok,'image/jpeg',0.92)});
+    var hb=new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()));
+    var hex=Array.from(hb).map(function(b){return b.toString(16).padStart(2,'0')}).join('');
+    var path=_dcOrigCid+'/dc-orig/'+hex+'.jpg';
+    await _authReady;
+    var r=await fetch(SB_URL+'/storage/v1/object/sign-docs/'+path,{method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+_currentAccessToken,'Content-Type':'image/jpeg','x-upsert':'false'},body:blob});
+    if(!r.ok){var t=await r.text();if(!/duplicate|already exists/i.test(t)){console.warn('원본 시안 올리기 실패',r.status,t);return null}}
+    o.orig=path;o.origOf=o.url;return path;
+  }catch(e){console.warn('원본 시안 올리기 실패',e);return null}
+}
+async function dcAttachOrig(imgData,main,subs){
+  try{
+    var d=JSON.parse(imgData),g={main:await dcOrigUpload(main),subs:[]};
+    for(var i=0;i<(subs||[]).length;i++)g.subs.push(await dcOrigUpload(subs[i]));
+    if(g.main||g.subs.some(function(x){return x}))d.orig=g;
+    return JSON.stringify(d);
+  }catch(e){return imgData}
+}
 
 /* === MODE SWITCH === */
 .mode-bar{background:var(--klp-white);padding:16px 32px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--toss-gray-200);position:sticky;top:0;z-index:50}
@@ -814,8 +847,8 @@ async function packImages(main,subs,maxW,maxH){
   return JSON.stringify(result);
 }
 function unpackImages(jsonStr){
-  try{var d=JSON.parse(jsonStr),a=d.adj||{},put=function(o,x){if(o&&x){o.dx=x.dx||0;o.dy=x.dy||0;o.sc=x.sc||1}return o};
-    return{main:d.main?put({url:d.main},a.main):null,subs:(d.subs||[]).map(function(s,i){return put({url:s},(a.subs||[])[i])})}}
+  try{var d=JSON.parse(jsonStr),a=d.adj||{},g=d.orig||{},put=function(o,x,og){if(o&&x){o.dx=x.dx||0;o.dy=x.dy||0;o.sc=x.sc||1}if(o&&og){o.orig=og;o.origOf=o.url}return o};
+    return{main:d.main?put({url:d.main},a.main,g.main):null,subs:(d.subs||[]).map(function(s,i){return put({url:s},(a.subs||[])[i],(g.subs||[])[i])})}}
   catch(e){return{main:null,subs:[]}}
 }
 
@@ -1827,7 +1860,7 @@ async function sendDocOptions(kind){
 
 /* === SUPABASE - DC 저장 (FIX #10: 이미지, FIX #11: 문서번호 기준 덮어쓰기) === */
 async function saveToDb(){if(!validate())return;var e=window._est;var seq=Math.max(1,parseInt(document.getElementById('docSeq').value)||1);
-  var imgData=await packImages(mainImg,subImgs,400,400);
+  var imgData=await dcAttachOrig(await packImages(mainImg,subImgs,400,400),mainImg,subImgs);
   var docNum=Y+'_'+String(seq).padStart(4,'0');
   var data={doc_number:docNum,doc_date:val('date')||null,company_name:val('companyName'),contact_person:val('contactPerson'),title:val('title'),manager:val('manager'),product_name:val('productName'),quantity:toNum(val('quantity')),unit:val('unit'),unit_price:toNum(val('unitPrice')),unit_price_vat:val('unitPriceVat'),color:val('color'),print_color_size:val('printColorSize'),print_method:valField('printMethod'),print_fee:toNum(val('printFee'))||0,print_fee_vat:val('printFeeVat'),print_fee_apply:val('printFeeApply'),packaging:valField('packaging'),packaging_fee:toNum(val('packagingFee'))||0,packaging_fee_vat:val('packagingFeeVat'),packaging_fee_apply:val('packagingFeeApply'),shipping_type:val('shippingType')||'',shipping_cost:getDcShipCost()||0,shipping_cost_per_box:toNum(val('shippingPerBox'))||0,shipping_boxes:toNum(val('shippingBoxes'))||0,shipping_vat:val('shippingVat')||'VAT 별도',delivery_date:val('deliveryDate')||null,delivery_address:packShip(val('dcRecipient'),val('dcPhone'),val('dcAddress')),memo:val('dcMemo'),show_payment_notice:document.getElementById('showPaymentNotice').checked,total_amount:e?e.grand:0,status:'작성중',images_data:imgData};
   try{

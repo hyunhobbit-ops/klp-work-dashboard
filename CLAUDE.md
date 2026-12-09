@@ -402,6 +402,7 @@
 - 서명본 = 원본 + 서명 그림을 `sign-render.js`(`KlpSign.compose`)가 그때그때 합성 — '확인 서명' 칸 위치는 문서 생성기 `dcSignBoxRect`(`#dcSignBox`, 문서 대비 비율)가 보낸 `sign_box`. 아래 띠에 서명자·시각·확인코드. PDF 2쪽 = '전자서명 확인서'(`KlpSign.certificate`: 열람·서명 시각, 기기, 원본·서명 지문). 대시보드가 처음 그릴 때 `signed.jpg`도 버킷에 남김(덮어쓰기 불가)
 - 상태 줄(`signRenderStatus`): 서명 대기(열람 n번) · 링크 복사·다시 보내기·요청 취소 / 수정 요청(고객 글) / 서명 완료('컨펌받은 디자인확인서 보기'). 요청은 30일 뒤 만료
 - **원본은 덮어쓰지 않음 (2026-12-09 현호님 요청)**: 상담 국내 진행 카드 문서 칸이 3개 — 디자인확인서 | 작업요청서(해외면 해외 PO) | **컨펌받은 디자인확인서**(`sg`, `inqSignTileState`: 서명 전·서명 대기(열람 수)·수정 요청은 점선 칸 → 누르면 디자인확인서를 열어 서명 요청, 서명 완료면 합성 그림 → `signViewSigned` 창에서 JPG·PDF(확인서 포함) `signDownload`). 서명 상태는 상담을 열 때마다 새로 읽음(`_inqSignRow`), 작은 그림은 `_signThumb`
+- **링크만 복사 · 원본 시안 (2026-12-09, migration 091)**: 보내기 창 위에 `서명 링크 | 🔗 링크만 복사` 상자(SendKit `link:{label,url}` 옵션 — 다른 문서에도 쓸 수 있음). 고객 화면은 디자인확인서 아래 **원본 시안**(위 `디자인확인서 | 원본 시안 n장` 바로가기, 누르면 크게). 문서 생성기가 디확 저장 때 사진을 원래 크기(긴 변 2400px, JPEG)로 `sign-docs/<회사>/dc-orig/<SHA-256>.jpg`에 따로 올리고 `images_data.orig {main, subs[]}`에 경로를 남김(`dcAttachOrig`, DB에서 불러온 사진은 예전 경로 재사용). 서명 요청 때 `signUploadDrafts`가 그 경로를 `sign_requests.draft_paths`로(없으면 = 예전 디확은 문서용 작은 사진(400~1000px)을 올림), 엣지 `view`가 `draft_urls`(1시간 주소)
 - ⚠️ 서명 IP는 기록 안 됨: 맥 Docker Desktop이 바깥 주소를 내부 주소로 바꿔 넘겨서 엣지 함수가 사설 IP는 버림. 시각·기기·지문으로 기록
 
 ## 문서 생성기 (DC/WR) 연동

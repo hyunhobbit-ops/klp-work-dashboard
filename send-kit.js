@@ -203,6 +203,9 @@
       '#skBox .sk-main{width:100%;height:50px;border:none;border-radius:13px;background:#1F85FF;color:#fff;font:inherit;font-size:16px;font-weight:800;cursor:pointer;margin:4px 0 10px}',
       '#skBox .sk-main.kakao{background:#FEE500;color:#191919}',
       '#skBox .sk-main:disabled{opacity:.6;cursor:wait}',
+      '#skBox .sk-linkbox{display:flex;align-items:center;gap:8px;margin:12px 20px 0;padding:10px 12px;border-radius:11px;background:#eef5ff;border:1px solid #cfe2ff}',
+      '#skBox .sk-linkbox .sk-lk-l{font-size:13px;font-weight:700;color:#1472E8;white-space:nowrap}',
+      '#skBox .sk-linkbox input{flex:1;min-width:0;border:0;background:transparent;font-size:12.5px;color:#4e5968;outline:none;text-overflow:ellipsis}',
       '#skBox .sk-file{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:11px;background:#f7f8fa;font-size:13.5px;font-weight:600}',
       '#skBox .sk-file span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '#skBox .sk-tip{font-size:12.5px;color:#6b7684;line-height:1.55;margin:2px 0 10px}',
@@ -236,6 +239,8 @@
     var head = '<div class="sk-h"><b>📤 보내기 — ' + esc(st.title || label) + '</b><button class="sk-x" data-a="close" aria-label="닫기">✕</button></div>' +
       '<div class="sk-tabs"><button class="' + (st.ch === 'email' ? 'on' : '') + '" data-a="ch:email">📧 메일</button><button class="' + (st.ch === 'kakao' ? 'on' : '') + '" data-a="ch:kakao">💬 카톡</button></div>';
     var body = '';
+    // 링크만 따로 복사 (서명 요청 등 — 문구 없이 링크만 붙여 넣고 싶을 때)
+    var linkBox = (!st.editing && st.link && st.link.url) ? '<div class="sk-linkbox"><span class="sk-lk-l">' + esc(st.link.label || '링크') + '</span><input readonly value="' + esc(st.link.url) + '" onclick="this.select()"><button class="sk-c" data-a="link-copy">🔗 링크만 복사</button></div>' : '';
     if (st.editing) {
       var t = tpl(st.docType, st.ch);
       body = '<div class="sk-b"><div class="sk-edit-note">' + label + ' · ' + (st.ch === 'email' ? '메일' : '카톡') + ' 양식을 고칩니다. 저장하면 <b>회사 모두</b>에게 같은 양식이 적용돼요. 아래 칸을 누르면 그 자리에 들어가요.</div>' +
@@ -272,7 +277,7 @@
     }
     var foot = st.editing ? '' : '<div class="sk-foot"><button class="sk-link" data-a="tpl-edit">✏️ 양식 수정</button><span class="sp"></span>' +
       (st.onSent ? '<button class="sk-sent" data-a="sent">' + esc(st.sentLabel || '✓ 보냈어요 — 상담 기록에 남기기') + '</button>' : '') + '</div>';
-    box.innerHTML = head + body + foot;
+    box.innerHTML = head + linkBox + body + foot;
   }
   function saveDraftFromInputs() {
     var g = function (id) { var el = document.getElementById(id); return el ? el.value : null; };
@@ -292,6 +297,7 @@
     if (a === 'close') { close(); return; }
     saveDraftFromInputs();
     if (a.indexOf('ch:') === 0) { st.ch = a.slice(3); st.editing = false; render(); return; }
+    if (a === 'link-copy') { await copyText(st.link.url, st.link.label || '링크'); return; }
     if (a === 'sig') { st.useSig = !!b.checked; try { localStorage.setItem('sk_sig', st.useSig ? '1' : '0'); } catch (_) {} render(); return; }
     if (a.indexOf('copy:') === 0) {
       var parts = a.split(':'); var el = document.getElementById(parts[1]);
@@ -406,7 +412,7 @@
       docType: opts.docType, title: opts.title || '', vars: opts.vars || {}, to: opts.to || {},
       fileBase: (opts.fileBase || DOC_LABEL[opts.docType]).replace(/[\\/:*?"<>|]/g, '_'),
       makeCanvas: opts.makeCanvas || null, hasFile: !!opts.makeCanvas, onSent: opts.onSent || null,
-      sentLabel: opts.sentLabel || '',
+      sentLabel: opts.sentLabel || '', link: opts.link || null,
       useSig: (function () { try { return localStorage.getItem('sk_sig') !== '0'; } catch (_) { return true; } })(),
       ch: (function () { try { return localStorage.getItem('sk_ch') === 'kakao' ? 'kakao' : 'email'; } catch (_) { return 'email'; } })(),
       editing: false

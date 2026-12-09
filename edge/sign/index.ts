@@ -94,7 +94,7 @@ async function push(targets: string[], title: string, body: string) {
   }
 }
 
-const FIELDS = 'id,company_id,token,doc_number,title,client_name,contact_name,doc_image_path,doc_hash,sign_box,status,created_by,created_at,expires_at,viewed_at,view_count,signer_name,signer_method,signature_path,signature_hash,signed_at,change_note,change_at'
+const FIELDS = 'id,company_id,token,doc_number,title,client_name,contact_name,doc_image_path,draft_paths,doc_hash,sign_box,status,created_by,created_at,expires_at,viewed_at,view_count,signer_name,signer_method,signature_path,signature_hash,signed_at,change_note,change_at'
 
 async function findByToken(token: string) {
   if (!/^[0-9a-f]{64}$/.test(token)) return null
@@ -142,6 +142,7 @@ Deno.serve(async (req) => {
         signer_name: r.signer_name, signed_at: r.signed_at, change_note: r.change_note, change_at: r.change_at,
         image_url: open ? await signedUrl(String(r.doc_image_path)) : null,
         sig_url: state === 'signed' ? await signedUrl(r.signature_path as string) : null,
+        draft_urls: open ? (await Promise.all(((r.draft_paths as string[]) || []).slice(0, 12).map((p) => signedUrl(p)))).filter(Boolean) : [],
       })
     }
 
