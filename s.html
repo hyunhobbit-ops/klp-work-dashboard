@@ -69,6 +69,15 @@
   .link { background:none; border:0; color:var(--blue); font-size:14px; font-weight:600; cursor:pointer; padding:6px 2px; }
   .drop { margin-top:12px; border:1.5px dashed #C9D0D8; border-radius:14px; background:#FAFBFC; min-height:170px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; color:var(--mute); font-size:15px; cursor:pointer; padding:14px; text-align:center; }
   .drop img { max-width:70%; max-height:150px; }
+  .adj { margin-top:12px; padding:12px 14px; border:1px solid var(--line); border-radius:12px; }
+  .adj-row { display:grid; grid-template-columns:76px 1fr 28px; align-items:center; gap:10px; min-height:38px; font-size:14px; color:var(--sub); font-weight:600; }
+  .adj-row input[type=range] { width:100%; accent-color:var(--blue); height:28px; }
+  .adj-row b { font-size:13px; color:var(--mute); text-align:right; font-weight:600; }
+  .adj-chips { grid-column:2 / 4; display:flex; gap:6px; flex-wrap:wrap; }
+  .adj-chips button { height:34px; padding:0 12px; border:1px solid var(--line); border-radius:9px; background:#fff; font-size:13.5px; font-weight:600; color:var(--sub); cursor:pointer; }
+  .adj-chips button.on { border-color:var(--blue); background:var(--blue-l); color:var(--blue); }
+  .adj-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px; font-size:12.5px; color:var(--mute); }
+  .drop img { background:#fff; }
   .typed { margin-top:12px; border:1.5px dashed #C9D0D8; border-radius:14px; background:#FAFBFC; height:150px; display:flex; align-items:center; justify-content:center; }
   .typed canvas { max-width:100%; max-height:130px; }
   .agree { display:flex; gap:10px; align-items:flex-start; margin:18px 0 16px; padding:14px; background:var(--blue-l); border-radius:12px; font-size:14.5px; line-height:1.55; cursor:pointer; }
@@ -188,7 +197,14 @@
       '<div class="tabs" role="tablist"><button data-t="draw" class="on" type="button">✍️ 직접 그리기</button><button data-t="stamp" type="button">🔴 도장 이미지</button><button data-t="type" type="button">🅰 이름으로</button></div>' +
       '<div id="tDraw"><div class="pad-box"><canvas id="pad"></canvas><div class="pad-ph" id="padPh">여기에 손가락이나 마우스로 서명해 주세요</div></div>' +
       '<div class="pad-tools"><span>천천히 크게 쓰면 더 깔끔해요</span><button class="link" id="padClear" type="button">지우기</button></div></div>' +
-      '<div id="tStamp" hidden><div class="drop" id="drop"><div style="font-size:28px">🔴</div><div><b>도장 사진 고르기</b></div><div style="font-size:13px">흰 종이에 찍은 도장을 사진으로 올려 주세요.<br>흰 바탕은 자동으로 지워져요.</div></div><input type="file" id="stampFile" accept="image/*" hidden></div>' +
+      '<div id="tStamp" hidden><div class="drop" id="drop"><div style="font-size:28px">🔴</div><div><b>도장 사진 고르기</b></div><div style="font-size:13px">흰 종이에 찍은 도장을 사진으로 올려 주세요.<br>흰 바탕은 자동으로 지워져요.</div></div><input type="file" id="stampFile" accept="image/*" hidden>' +
+      '<div class="adj" id="stAdj" hidden>' +
+      '<div class="adj-row"><span>진하기</span><input type="range" id="stDark" min="0" max="100" value="55"><b id="stDarkV"></b></div>' +
+      '<div class="adj-row"><span>선명하게</span><input type="range" id="stSat" min="0" max="100" value="60"><b id="stSatV"></b></div>' +
+      '<div class="adj-row"><span>바탕 지우기</span><input type="range" id="stClean" min="0" max="100" value="40"><b id="stCleanV"></b></div>' +
+      '<div class="adj-row"><span>색</span><div class="adj-chips"><button type="button" data-c="orig" class="on">원래 색</button><button type="button" data-c="red">빨간 도장</button><button type="button" data-c="black">검정</button></div></div>' +
+      '<div class="adj-foot"><span>바탕이 남으면 \'바탕 지우기\'를, 흐리면 \'진하기\'를 올려 보세요</span><button type="button" class="link" id="stReset">처음 값으로</button></div>' +
+      '</div></div>' +
       '<div id="tType" hidden><div class="typed"><canvas id="typedC"></canvas></div><div class="pad-tools"><span>위에 적은 이름이 손글씨체로 들어가요</span></div></div>' +
       '<label class="agree"><input type="checkbox" id="sAgree"><span>디자인확인서의 디자인·수량·금액·납기를 확인했으며, 이 내용대로 제작 진행에 동의합니다.</span></label>' +
       '<button class="btn btn-p" id="sGo" type="button" disabled>서명 제출</button><p class="err" id="sErr"></p>' +
@@ -223,11 +239,31 @@
       var f = this.files && this.files[0]; if (!f) return;
       try {
         var url = URL.createObjectURL(f), im = await KlpSign.loadImage(url); URL.revokeObjectURL(url);
-        S.stamp = cleanStamp(im);
-        $('drop').innerHTML = '<img src="' + S.stamp.toDataURL('image/png') + '" alt="도장"><div style="font-size:13px">다른 사진으로 바꾸려면 누르세요</div>';
+        S.stampBase = stampBase(im);
+        $('stAdj').hidden = false;
+        applyStamp();
       } catch (e) { $('sErr').textContent = '사진을 읽지 못했어요. 다른 사진으로 해 주세요'; }
       check();
     };
+
+    // 도장 조절 — 바꿀 때마다 원본에서 다시 계산
+    var ST_DEF = { dark: 55, sat: 60, clean: 40, color: 'orig' }, stTimer = 0;
+    S.st = Object.assign({}, ST_DEF);
+    function applyStamp() {
+      if (!S.stampBase) return;
+      ['dark', 'sat', 'clean'].forEach(function (k) { var id = 'st' + k[0].toUpperCase() + k.slice(1); $(id).value = S.st[k]; $(id + 'V').textContent = S.st[k]; });
+      bg.querySelectorAll('.adj-chips button').forEach(function (b) { b.classList.toggle('on', b.dataset.c === S.st.color); });
+      S.stamp = processStamp(S.stampBase, S.st);
+      $('drop').innerHTML = S.stamp ? '<img src="' + S.stamp.toDataURL('image/png') + '" alt="도장"><div style="font-size:13px">다른 사진으로 바꾸려면 누르세요</div>'
+        : '<div><b>도장이 다 지워졌어요</b></div><div style="font-size:13px">\'바탕 지우기\'를 내려 주세요</div>';
+      check();
+    }
+    function stLater() { cancelAnimationFrame(stTimer); stTimer = requestAnimationFrame(applyStamp); }
+    ['dark', 'sat', 'clean'].forEach(function (k) {
+      $('st' + k[0].toUpperCase() + k.slice(1)).addEventListener('input', function () { S.st[k] = +this.value; stLater(); });
+    });
+    bg.querySelectorAll('.adj-chips button').forEach(function (b) { b.onclick = function () { S.st.color = b.dataset.c; applyStamp(); }; });
+    $('stReset').onclick = function () { S.st = Object.assign({}, ST_DEF); applyStamp(); };
 
     // 이름 손글씨
     function drawTyped() {
@@ -280,21 +316,40 @@
     };
   }
 
-  // 흰 바탕 지우기 + 도장 부분만 잘라내기
-  function cleanStamp(im) {
+  // 도장 사진 → 900px 원본 캔버스 (조절은 여기서 매번 새로)
+  function stampBase(im) {
     var max = 900, k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
     var c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
-    var g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    return c;
+  }
+  // 바탕 지우기 + 진하기·선명하게·색 → 도장 부분만 잘라낸 투명 PNG용 캔버스
+  function processStamp(base, o) {
+    var c = document.createElement('canvas'); c.width = base.width; c.height = base.height;
+    var g = c.getContext('2d'); g.drawImage(base, 0, 0);
     var d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+    var t = 0.04 + o.clean / 100 * 0.36;          // 이보다 옅으면 종이로 봄
+    var boost = 1 + o.dark / 22;                   // 옅은 잉크도 진하게
+    var base = 170 - o.dark * 1.4;                 // 잉크 밝기 (진할수록 어둡게)
+    var satF = 1 + o.sat / 40;                     // 색을 또렷하게
+    var fixed = o.color === 'red' ? [196, 18, 36] : o.color === 'black' ? [24, 24, 28] : null;
     for (var i = 0; i < p.length; i += 4) {
-      var mn = Math.min(p[i], p[i + 1], p[i + 2]), mx = Math.max(p[i], p[i + 1], p[i + 2]);
-      var light = (p[i] + p[i + 1] + p[i + 2]) / 3, sat = mx - mn;
-      // 밝고 색이 옅은 곳(종이)은 투명, 경계는 부드럽게
-      if (light > 200 && sat < 40) p[i + 3] = 0;
-      else if (light > 170 && sat < 60) p[i + 3] = Math.round(p[i + 3] * (200 - light) / 30);
+      var r = p[i], gg = p[i + 1], b = p[i + 2], a0 = p[i + 3] / 255;
+      var mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), light = (r + gg + b) / 3;
+      var ink = Math.max((255 - light) / 255, (mx - mn) / 255 * 1.25);
+      var a = Math.max(0, Math.min(1, (ink - t) / 0.15));
+      a = 1 - Math.pow(1 - a, boost);
+      a *= a0;
+      if (fixed) { var fk = 1 - o.dark / 300; r = fixed[0] * fk; gg = fixed[1] * fk; b = fixed[2] * fk; }
+      else {
+        // 원래 색 방향은 살리고 밝기는 '진하기'로 맞춤 → 옅은 분홍 도장도 또렷한 빨강
+        r = base + (r - light) * satF; gg = base + (gg - light) * satF; b = base + (b - light) * satF;
+      }
+      p[i] = Math.max(0, Math.min(255, r)); p[i + 1] = Math.max(0, Math.min(255, gg)); p[i + 2] = Math.max(0, Math.min(255, b));
+      p[i + 3] = Math.round(a * 255);
     }
     g.putImageData(d, 0, 0);
-    return trimCanvas(c) || c;
+    return trimCanvas(c);
   }
   function trimCanvas(src) {
     var w = src.width, h = src.height, g = src.getContext('2d'), d = g.getImageData(0, 0, w, h).data;
