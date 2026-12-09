@@ -396,6 +396,7 @@
 
 ## ✍️ 디자인확인서 전자서명 (migration 090, 2026-12-09) — 모두싸인처럼
 - 흐름: 상담 화면에서 디자인확인서 크게 보기(`viewSavedDoc`) → `✍️ 서명 요청`(`signRequestStart`) → 지금 보이는 문서 그림을 비공개 버킷 `sign-docs/<company_id>/<랜덤>/original.jpg`에 올리고 SHA-256 지문과 함께 `sign_requests` 한 줄 → 보내기 창(SendKit docType `sign`, `{서명링크}` 칸, 첨부 없음) → 고객이 `s.html#토큰`(로그인 없음, noindex·no-referrer)에서 보고 **직접 그리기 / 도장 사진(흰 바탕 자동 제거) / 이름 손글씨체** 중 하나로 서명하거나 **수정 요청**
+- 도장 사진은 올린 뒤 **진하기·선명하게·바탕 지우기** 슬라이더와 색(원래 색·빨간 도장·검정)으로 직접 맞춤(`processStamp`, 원본 900px `stampBase`에서 매번 다시 계산). 기본값도 옅은 도장이 또렷하게 나오게 진하게
 - 처리 = 맥미니 엣지 함수 `sign`(원본 `edge/sign/index.ts` → `supabase/volumes/functions/sign/`, 고치면 `docker restart supabase-edge-functions`): view(열람 횟수) / sign(원본 지문 다시 확인 → `signature.png` 저장 → status pending일 때만 signed) / change. 서명·수정 요청 시 요청한 직원에게 앱 푸시(`api/send-push`의 `x-summary-secret` 경로)
 - DB 트리거: 서명 → 같은 `source_doc_number` 국내 프로젝트 `checks.design`=true · 채널 '전자서명' · 날짜 + 상담 타임라인 기록 / 수정 요청 → 타임라인에 고객 글. 디자인확인서를 고쳐 저장하면(`confirmations` 변경) 대기 중 요청은 void(고객 화면 '문서가 수정됨')
 - 서명본 = 원본 + 서명 그림을 `sign-render.js`(`KlpSign.compose`)가 그때그때 합성 — '확인 서명' 칸 위치는 문서 생성기 `dcSignBoxRect`(`#dcSignBox`, 문서 대비 비율)가 보낸 `sign_box`. 아래 띠에 서명자·시각·확인코드. PDF 2쪽 = '전자서명 확인서'(`KlpSign.certificate`: 열람·서명 시각, 기기, 원본·서명 지문). 대시보드가 처음 그릴 때 `signed.jpg`도 버킷에 남김(덮어쓰기 불가)
