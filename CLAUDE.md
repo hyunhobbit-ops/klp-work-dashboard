@@ -394,6 +394,14 @@
 - **상담 화면 `📤 보내기`** (머리줄 `#inqFSend`, 폰 상담 상세에도): 메뉴(`inqSendMenu`) — 연결된 견적서(→ `openTempQuote`+`sendTempQuote`), 💡 가견적 안내(`pre`, 첨부 없음, {내용}=`inqPreText`에서 제목·서명 뺀 부분, '보냈어요'= `inqPreMarkSent` → 상태 가견적), ✉️ 안내 메시지(`msg`, 글만, '보냈어요'=`inqSendLogged`), 디자인확인서·작업요청서(저장된 문서가 있으면 `inqSendSavedDoc` → `doc-generator.html#send-문서번호`로 그대로 열어 보내기 창 자동 — `createDocFromProject`는 덮어쓰기 확인이 떠서 보내기에 안 씀, 없으면 만들기). 첨부 없는 종류는 send-kit에서 파일 칸·이미지 복사가 빠짐(`makeCanvas` 없음). migration 051로 doc_type에 pre·msg 추가
 - 카톡: PC = ①문서 이미지 복사(ClipboardItem png, Promise로 넘겨 버튼 권한 유지) ②문구 복사 → 채팅방 Ctrl+V / 폰 = `navigator.share({files, text})` 공유 시트(문구는 미리 클립보드에도). 문서 이미지는 창을 열 때 미리 만들어 둠(공유·복사는 클릭 직후에만 허용)
 
+## ✍️ 디자인확인서 전자서명 (migration 090, 2026-12-09) — 모두싸인처럼
+- 흐름: 상담 화면에서 디자인확인서 크게 보기(`viewSavedDoc`) → `✍️ 서명 요청`(`signRequestStart`) → 지금 보이는 문서 그림을 비공개 버킷 `sign-docs/<company_id>/<랜덤>/original.jpg`에 올리고 SHA-256 지문과 함께 `sign_requests` 한 줄 → 보내기 창(SendKit docType `sign`, `{서명링크}` 칸, 첨부 없음) → 고객이 `s.html#토큰`(로그인 없음, noindex·no-referrer)에서 보고 **직접 그리기 / 도장 사진(흰 바탕 자동 제거) / 이름 손글씨체** 중 하나로 서명하거나 **수정 요청**
+- 처리 = 맥미니 엣지 함수 `sign`(원본 `edge/sign/index.ts` → `supabase/volumes/functions/sign/`, 고치면 `docker restart supabase-edge-functions`): view(열람 횟수) / sign(원본 지문 다시 확인 → `signature.png` 저장 → status pending일 때만 signed) / change. 서명·수정 요청 시 요청한 직원에게 앱 푸시(`api/send-push`의 `x-summary-secret` 경로)
+- DB 트리거: 서명 → 같은 `source_doc_number` 국내 프로젝트 `checks.design`=true · 채널 '전자서명' · 날짜 + 상담 타임라인 기록 / 수정 요청 → 타임라인에 고객 글. 디자인확인서를 고쳐 저장하면(`confirmations` 변경) 대기 중 요청은 void(고객 화면 '문서가 수정됨')
+- 서명본 = 원본 + 서명 그림을 `sign-render.js`(`KlpSign.compose`)가 그때그때 합성 — '확인 서명' 칸 위치는 문서 생성기 `dcSignBoxRect`(`#dcSignBox`, 문서 대비 비율)가 보낸 `sign_box`. 아래 띠에 서명자·시각·확인코드. PDF 2쪽 = '전자서명 확인서'(`KlpSign.certificate`: 열람·서명 시각, 기기, 원본·서명 지문). 대시보드가 처음 그릴 때 `signed.jpg`도 버킷에 남김(덮어쓰기 불가)
+- 상태 줄(`signRenderStatus`): 서명 대기(열람 n번) · 링크 복사·다시 보내기·요청 취소 / 수정 요청(고객 글) / 서명 완료(서명본 JPG·PDF). 요청은 30일 뒤 만료
+- ⚠️ 서명 IP는 기록 안 됨: 맥 Docker Desktop이 바깥 주소를 내부 주소로 바꿔 넘겨서 엣지 함수가 사설 IP는 버림. 시각·기기·지문으로 기록
+
 ## 문서 생성기 (DC/WR) 연동
 - **화면 틀 (2026-10-08)**: 대시보드와 같은 구조 — 왼쪽 고정 사이드바 230px(`.mode-bar`를 CSS로 세로 배치: 로고 · ← 대시보드로 · '문서 종류' · 4개 문서 버튼(아이콘+이름+작은 설명, 선택 = 문서 색 옅은 바탕 + 왼쪽 막대)) / 위 고정 제목줄(`.sub-bar` 안 `.dg-title` 문서 이름 + 새로 입력·히스토리 탭) / 입력칸은 왼쪽부터(최대 1100px). `body:not(.view-mode):not(.quote-only-mode)` + 821px 이상에서만 — 임베드(#view-)·단독 견적서·폰은 예전 모양
 - **생성 흐름**: 프로젝트 진행사항 → 상세/편집 모달의 `📄 디자인확인서 만들기` / `📋 작업요청서 만들기` 버튼 → `doc-generator.html`로 이동하여 pre-fill

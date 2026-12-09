@@ -26411,14 +26411,17 @@ async function viewSavedDoc(docNumber, label, x) {
             <b>${escHtml(label)} <em>${escHtml(docNumber)}</em></b>
             <span class="docview-t">${escHtml(opts.title || '')}</span>
             <div class="inq-spacer"></div>
+            ${opts.docType === 'dc' ? '<button data-v="sign" class="sign">✍️ 서명 요청</button>' : ''}
             ${opts.docType === 'ps' ? '<span class="docview-t">내부 문서 · 외부 발송 금지</span>' : opts.docType === 'po' ? '' : '<button data-v="send" class="primary">📤 보내기</button>'}
             ${opts.docType === 'po' ? '<span class="docview-t">여러 장 문서 — PDF·인쇄는 문서 생성기에서</span><button data-v="edit">✏️ 문서 생성기에서 열기</button>' : `<button data-v="pdf">PDF</button>
             <button data-v="jpg">JPG</button>
             <button data-v="edit">✏️ 편집</button>`}
             <button data-v="close" aria-label="닫기">✕</button>
           </div>
+          ${opts.docType === 'dc' ? '<div class="docview-sign" id="dvSign" hidden></div>' : ''}
           <div class="docview-body"><img src="${jpg}" alt="${escHtml(label)}"></div>`;
         document.body.appendChild(ov);
+        if (opts.docType === 'dc') signRenderStatus(ov, docNumber, d, opts, x);
         const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
         const onKey = e => { if (e.key === 'Escape' && !document.getElementById('skWrap')) { e.stopPropagation(); close(); } };
         document.addEventListener('keydown', onKey, true);
@@ -26430,6 +26433,8 @@ async function viewSavedDoc(docNumber, label, x) {
             const v = b.dataset.v;
             if (v === 'close') close();
             else if (v === 'send') { if (window.SendKit) { sendKitSetup(); SendKit.open(opts); } }
+            else if (v === 'sign') signRequestStart(ov, docNumber, d, opts, x);
+            else if (v.startsWith('sg-')) signAction(ov, v.slice(3), docNumber, d, opts, x);
             else if (v === 'jpg') { const a = document.createElement('a'); a.href = jpg; a.download = (opts.fileBase || label) + '.jpg'; a.click(); }
             else if (v === 'pdf') {
                 const pdf = new jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -26443,6 +26448,174 @@ async function viewSavedDoc(docNumber, label, x) {
         showToast(`${label} 불러오기 실패: ${e.message}`);
     } finally {
         _sendDocBusy = false;
+    }
+}
+
+// ---------- ✍️ 디자인확인서 전자서명 (migration 090, 고객 화면 s.html, 맥미니 엣지 함수 sign, 그림은 sign-render.js) ----------
+// 요청 = 지금 보이는 문서 그림(original.jpg)을 sign-docs 버킷에 올리고 지문(SHA-256)과 함께 sign_requests 한 줄 → 고객 링크
+// 서명되면 DB 트리거가 국내 프로젝트 '디확 컨펌'을 체크(전자서명)하고 상담 기록을 남김. 직원 알림은 엣지 함수가 앱 푸시로
+const SIGN_SITE = 'https://klp-work-dashboard.vercel.app';
+const signUrlOf = token => `${SIGN_SITE}/s.html#${token}`;
+async function signSha256(blob) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+    return Array.from(h).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function signLatest(docNumber) {
+    const { data, error } = await sb.from('sign_requests').select('*').eq('doc_number', docNumber).order('created_at', { ascending: false }).limit(1);
+    if (error) throw error;
+    return (data && data[0]) || null;
+}
+async function signFileUrl(path) {
+    if (!path) return null;
+    const { data, error } = await sb.storage.from('sign-docs').createSignedUrl(path, 3600);
+    if (error) throw error;
+    return data.signedUrl;
+}
+const _signComposed = new Map();   // 요청 id → { canvas, sigImg }
+async function signComposeFor(r) {
+    if (_signComposed.has(r.id)) return _signComposed.get(r.id);
+    const [docImg, sigImg] = await Promise.all([
+        signFileUrl(r.doc_image_path).then(u => KlpSign.loadImage(u)),
+        signFileUrl(r.signature_path).then(u => KlpSign.loadImage(u)),
+    ]);
+    const canvas = KlpSign.compose(docImg, sigImg, r.sign_box, { signer: r.signer_name, signedAt: r.signed_at, docNumber: r.doc_number, docHash: r.doc_hash });
+    const out = { canvas, sigImg };
+    _signComposed.set(r.id, out);
+    // 서명본 파일을 한 번 저장해 둠 (보관용 — 화면은 원본+서명으로 다시 그림)
+    if (!r.signed_path) {
+        try {
+            const blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.92));
+            const path = r.doc_image_path.replace(/[^/]+$/, 'signed.jpg');
+            const up = await sb.storage.from('sign-docs').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+            if (!up.error || /exists|Duplicate/i.test(up.error.message || '')) await sb.from('sign_requests').update({ signed_path: path }).eq('id', r.id);
+        } catch (e) { console.warn('서명본 저장 실패(화면은 정상)', e); }
+    }
+    return out;
+}
+function signMd(iso) { const k = KlpSign.kst(iso); return k ? `${+k.slice(5, 7)}/${+k.slice(8, 10)} ${k.slice(11)}` : ''; }
+
+async function signRenderStatus(ov, docNumber, d, opts, x) {
+    const box = ov.querySelector('#dvSign');
+    if (!box || !window.KlpSign) return;
+    let r;
+    try { r = await signLatest(docNumber); } catch (e) { console.warn('서명 상태 조회 실패', e); return; }
+    if (!document.body.contains(ov)) return;
+    ov._sign = r;
+    const btn = ov.querySelector('[data-v="sign"]');
+    if (!r || r.status === 'cancelled' || r.status === 'void') {
+        box.hidden = !r;
+        if (r) box.innerHTML = `<span class="dvs-chip gray">${r.status === 'void' ? '문서를 고쳐서 지난 서명 요청은 무효가 됐어요' : '서명 요청을 취소했어요'}</span>`;
+        if (btn) btn.textContent = '✍️ 서명 요청';
+        return;
+    }
+    box.hidden = false;
+    const expired = r.status === 'pending' && new Date(r.expires_at) < new Date();
+    if (r.status === 'pending') {
+        if (btn) btn.textContent = '✍️ 새로 요청';
+        box.innerHTML = `<span class="dvs-chip ${expired ? 'gray' : 'blue'}">${expired ? '⏰ 서명 기한 지남' : '✍️ 서명 대기'}</span>
+          <span class="dvs-t">${escHtml(r.created_by)} · ${signMd(r.created_at)} 요청 · ${r.viewed_at ? `고객 열람 ${r.view_count}번 (처음 ${signMd(r.viewed_at)})` : '아직 안 열어 봄'}</span>
+          <span class="inq-spacer"></span>
+          <button data-v="sg-copy">🔗 링크 복사</button><button data-v="sg-resend">📤 다시 보내기</button><button data-v="sg-cancel">요청 취소</button>`;
+    } else if (r.status === 'change_requested') {
+        if (btn) btn.textContent = '✍️ 새로 요청';
+        box.innerHTML = `<span class="dvs-chip orange">✏️ 수정 요청</span>
+          <span class="dvs-t">${signMd(r.change_at)} · 고객이 적은 내용: <b>${escHtml(r.change_note || '')}</b></span>
+          <span class="inq-spacer"></span><span class="dvs-t">문서를 고친 뒤 '✍️ 새로 요청'</span>`;
+    } else if (r.status === 'signed') {
+        if (btn) btn.hidden = true;
+        box.innerHTML = `<span class="dvs-chip green">✅ 서명 완료</span>
+          <span class="dvs-t"><b>${escHtml(r.signer_name || '')}</b> · ${signMd(r.signed_at)} · ${({ draw: '직접 그림', stamp: '도장', type: '이름 입력' })[r.signer_method] || ''}</span>
+          <span class="inq-spacer"></span>
+          <button data-v="sg-jpg">서명본 JPG</button><button data-v="sg-pdf" class="primary">서명본 PDF (확인서 포함)</button>`;
+        try {
+            const { canvas } = await signComposeFor(r);
+            const img = ov.querySelector('.docview-body img');
+            if (img && document.body.contains(ov)) img.src = canvas.toDataURL('image/jpeg', 0.9);
+        } catch (e) { console.error('서명본 그리기 실패', e); showToast('서명본을 그리지 못했어요: ' + e.message); }
+    }
+}
+
+async function signRequestStart(ov, docNumber, d, opts, x) {
+    if (!window.KlpSign) { showToast('새로고침 후 다시 해 주세요'); return; }
+    const box = opts.signBox || (d.opts && d.opts.signBox);
+    if (!box || !box.w) { showToast('문서에서 서명 칸을 찾지 못했어요. 문서 생성기에서 한 번 저장한 뒤 다시 해 주세요'); return; }
+    const cur = ov._sign;
+    if (cur && cur.status === 'signed') { showToast('이미 서명된 문서예요'); return; }
+    if (cur && cur.status === 'pending' && !confirm('이미 보낸 서명 요청이 있어요.\n새로 만들면 지난 링크는 더 이상 쓸 수 없어요. 새로 만들까요?')) return;
+    const btn = ov.querySelector('[data-v="sign"]');
+    if (btn) { btn.disabled = true; btn.textContent = '만드는 중…'; }
+    try {
+        const blob = await (await fetch(d.jpg)).blob();
+        const hash = await signSha256(blob);
+        const cid = (currentCompany && currentCompany.id) || 1;
+        const path = `${cid}/${crypto.randomUUID()}/original.jpg`;
+        const up = await sb.storage.from('sign-docs').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (up.error) throw up.error;
+        if (cur && cur.status === 'pending') await sb.from('sign_requests').update({ status: 'cancelled', closed_by: currentUser.name }).eq('id', cur.id).eq('status', 'pending');
+        const v = opts.vars || {};
+        const { data, error } = await sb.from('sign_requests').insert({
+            doc_number: docNumber, title: opts.title || '', client_name: v['거래처'] || '', contact_name: v['담당자'] || '',
+            inquiry_id: x && x.id ? x.id : null, doc_image_path: path, doc_hash: hash, sign_box: box, created_by: currentUser.name,
+        }).select().single();
+        if (error) throw error;
+        ov._sign = data;
+        await signRenderStatus(ov, docNumber, d, opts, x);
+        signOpenSend(data, opts, x);
+    } catch (e) {
+        console.error('서명 요청 만들기 실패', e);
+        showToast('서명 요청을 만들지 못했어요: ' + (e.message || e));
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+function signOpenSend(r, opts, x) {
+    const url = signUrlOf(r.token);
+    if (!window.SendKit) { navigator.clipboard.writeText(url).then(() => showToast('서명 링크를 복사했어요')); return; }
+    sendKitSetup();
+    SendKit.open({
+        docType: 'sign', title: opts.title, vars: Object.assign({}, opts.vars || {}, { '서명링크': url }), to: opts.to || {}, fileBase: opts.fileBase,
+        onSent: x ? async ({ channel, text }) => {
+            const saved = await inqAddLog(x.id, { direction: 'out', channel, body: `[디자인확인서 서명 요청 발송]\n${text}` });
+            if (!saved) throw new Error('기록 저장 실패');
+            await inqPatch(x.id, { last_contact_at: new Date().toISOString() });
+        } : null,
+    });
+}
+async function signAction(ov, a, docNumber, d, opts, x) {
+    const r = ov._sign;
+    if (!r) return;
+    if (a === 'copy') {
+        try { await navigator.clipboard.writeText(signUrlOf(r.token)); showToast('서명 링크를 복사했어요'); }
+        catch (_) { prompt('아래 링크를 복사하세요', signUrlOf(r.token)); }
+    } else if (a === 'resend') {
+        signOpenSend(r, opts, x);
+    } else if (a === 'cancel') {
+        if (!confirm('서명 요청을 취소할까요? 고객이 링크를 열면 "취소된 요청"으로 나와요.')) return;
+        const { error } = await sb.from('sign_requests').update({ status: 'cancelled', closed_by: currentUser.name }).eq('id', r.id).eq('status', 'pending');
+        if (error) { showToast('취소 실패: ' + error.message); return; }
+        showToast('서명 요청을 취소했어요');
+        signRenderStatus(ov, docNumber, d, opts, x);
+    } else if (a === 'jpg' || a === 'pdf') {
+        try {
+            const { canvas, sigImg } = await signComposeFor(r);
+            const base = (opts.fileBase || '디자인확인서') + '_서명본';
+            if (a === 'jpg') {
+                const el = document.createElement('a'); el.href = canvas.toDataURL('image/jpeg', 0.92); el.download = base + '.jpg'; el.click();
+                return;
+            }
+            const pdf = new jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+            const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
+            const k = Math.min(pw / canvas.width, ph / canvas.height), w = canvas.width * k, h = canvas.height * k;
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (pw - w) / 2, (ph - h) / 2, w, h);
+            const cert = KlpSign.certificate({
+                title: r.title, docNumber: r.doc_number, client: r.client_name, createdBy: r.created_by, createdAt: r.created_at,
+                viewedAt: r.viewed_at, signer: r.signer_name, method: r.signer_method, signedAt: r.signed_at,
+                ip: r.signed_ip, ua: r.signed_ua, docHash: r.doc_hash, sigHash: r.signature_hash,
+            }, sigImg);
+            pdf.addPage();
+            pdf.addImage(cert.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pw, ph);
+            pdf.save(base + '.pdf');
+        } catch (e) { console.error(e); showToast('서명본을 만들지 못했어요: ' + e.message); }
     }
 }
 

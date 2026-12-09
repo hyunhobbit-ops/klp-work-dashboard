@@ -5780,6 +5780,22 @@ body.m-on .theme-toggle{display:none}
 .docview-bar button.primary{background:var(--gray-900); border-color:var(--gray-900); color:var(--white)}
 .docview-bar button:hover{border-color:var(--blue)}
 .docview-body{flex:1; overflow:auto; padding:24px; display:flex; justify-content:center; align-items:flex-start}
+/* 전자서명 상태 줄 (migration 090) */
+.docview-bar button.sign{border-color:var(--blue); color:var(--blue); font-weight:700}
+.docview-sign{flex:none; display:flex; align-items:center; gap:10px; padding:10px 18px; background:var(--gray-50, #F9FAFB); border-bottom:1px solid var(--border); flex-wrap:wrap}
+.docview-sign .dvs-t{font-size:13.5px; color:var(--gray-700, #374151); min-width:0}
+.docview-sign .dvs-t b{color:var(--gray-900)}
+.docview-sign button{height:34px; padding:0 12px; border:1px solid var(--border); border-radius:9px; background:var(--white); color:var(--gray-800, #1F2937); font-size:13px; font-weight:600; cursor:pointer}
+.docview-sign button:hover{border-color:var(--blue)}
+.docview-sign button.primary{background:var(--gray-900); border-color:var(--gray-900); color:var(--white)}
+.dvs-chip{display:inline-flex; align-items:center; height:28px; padding:0 11px; border-radius:999px; font-size:13px; font-weight:700; white-space:nowrap}
+.dvs-chip.blue{background:#E6F1FF; color:#0E5BC2}
+.dvs-chip.green{background:#E6F7F0; color:#0B7A55}
+.dvs-chip.orange{background:#FFF1E6; color:#B4440C}
+.dvs-chip.gray{background:var(--gray-100, #F3F4F6); color:var(--gray-600)}
+[data-theme="dark"] .dvs-chip.blue{background:rgba(31,133,255,.18); color:#8DBEFF}
+[data-theme="dark"] .dvs-chip.green{background:rgba(16,185,129,.16); color:#6EE7B7}
+[data-theme="dark"] .dvs-chip.orange{background:rgba(249,115,22,.16); color:#FDBA74}
 .docview-body img{width:100%; max-width:860px; background:#fff; border-radius:6px; box-shadow:0 12px 40px rgba(0,0,0,.35)}
 
 /* ---- 상담 목록 정렬 버튼 (최근순 | 급한 일 먼저) ---- */

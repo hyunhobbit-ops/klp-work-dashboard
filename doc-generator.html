@@ -8,7 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="send-kit.js?v=20261001i"></script>
+<script src="send-kit.js?v=20261209a"></script>
 <style>
 :root{--klp-blue:#3182f6;--klp-dark:#191f28;--klp-beige:#f2f4f6;--klp-light-blue:#e8f3ff;--klp-white:#FFFFFF;--klp-red:#f04452;--klp-border:#e5e8eb;--klp-orange:#f59e0b;--klp-orange-light:#fef9ee;--toss-gray-50:#f9fafb;--toss-gray-100:#f2f4f6;--toss-gray-200:#e5e8eb;--toss-gray-300:#d1d6db;--toss-gray-400:#b0b8c1;--toss-gray-500:#8b95a1;--toss-gray-600:#6b7684;--toss-gray-700:#4e5968;--toss-gray-800:#333d4b;--toss-gray-900:#191f28;--toss-radius:16px;--toss-shadow:0 2px 8px rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.06)}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -1352,7 +1352,7 @@ function buildDoc(){
   /* 스페이서 */
   '<div style="flex:1"></div>'+
   /* 면책 + 서명 */
-  '<div style="padding:8px 14px;background:#F4F3EA;border-radius:5px;font-size:8.5px;color:#999;line-height:1.6;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-shrink:0"><div><div>• 최종 승인 후 수정은 불가하며, 이후 발생되는 문제는 당사가 책임지지 않습니다.</div><div>• 제품에 따라 사이즈 및 색상은 약간의 오차가 있을 수 있습니다.</div></div><div style="text-align:center;min-width:80px"><div style="font-size:8px;color:#bbb;margin-bottom:2px">확인 서명</div><div style="border-bottom:1.5px solid #aaa;width:70px;height:20px"></div></div></div>'+
+  '<div style="padding:8px 14px;background:#F4F3EA;border-radius:5px;font-size:8.5px;color:#999;line-height:1.6;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-shrink:0"><div><div>• 최종 승인 후 수정은 불가하며, 이후 발생되는 문제는 당사가 책임지지 않습니다.</div><div>• 제품에 따라 사이즈 및 색상은 약간의 오차가 있을 수 있습니다.</div></div><div style="text-align:center;min-width:80px"><div style="font-size:8px;color:#bbb;margin-bottom:2px">확인 서명</div><div id="dcSignBox" style="border-bottom:1.5px solid #aaa;width:70px;height:20px"></div></div></div>'+
   /* 푸터 */
   '<div style="margin-top:6px;padding:8px 14px;background:#222327;border-radius:5px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0"><img src="'+LOGO_WHITE+'" style="height:14px"><div style="color:rgba(255,255,255,.55);font-size:7px;line-height:1.5;text-align:right">서울 구로구 디지털로32길 30, 코오롱빌란트 1차 901호 | T. 02-2103-5757<br>klpkorea.co.kr | agift.kr | showroom.co.kr | klpkorea@agift.kr</div></div>'+
   '</div></div>';
@@ -1781,6 +1781,14 @@ async function sendDoc(kind){
   var o=await sendDocOptions(kind);
   if(o)SendKit.open(o);
 }
+/* 전자서명: 문서 그림 안 '확인 서명' 칸 위치 (0~1 비율 — docEl 크기 기준이라 확대·축소와 상관없음) */
+function dcSignBoxRect(){
+  var d=document.getElementById('docEl'),b=document.getElementById('dcSignBox');
+  if(!d||!b)return null;
+  var R=d.getBoundingClientRect(),r=b.getBoundingClientRect();
+  if(!R.width||!R.height)return null;
+  return {x:(r.left-R.left)/R.width,y:(r.top-R.top)/R.height,w:r.width/R.width,h:r.height/R.height};
+}
 /* 보내기 창에 넘길 정보 (대시보드가 숨은 창으로 열 때도 이 함수를 씀) */
 async function sendDocOptions(kind){
   /* {작성자}는 보내는 사람 이름만 (직함 없이 — '김현호 드림') */
@@ -1813,6 +1821,7 @@ async function sendDocOptions(kind){
     vars:{'거래처':co2,'담당자':val('contactPerson'),'품목':val('productName'),'수량':val('quantity')?val('quantity')+(val('unit')||'개'):'','단가':won(val('unitPrice'),val('unitPriceVat')),'합계':(function(){try{calcEst();}catch(_){}var e=window._est;return e&&e.grand?Number(e.grand).toLocaleString()+'원 (VAT 포함)':'';})(),'납기':sendMD(val('deliveryDate')),'납기일':kd(val('deliveryDate'),val('shippingType')),'문서번호':dn?dn.textContent:'','작성자':me,'작성자직함':meT},
     to:{email:cd?(cd.staff_email||cd.email||''):'',phone:cd?(cd.staff_mobile||cd.mobile||''):''},
     fileBase:getYYMMDD(val('date'))+'_케이엘피코리아_'+fileCo(co2)+'_'+(val('productName')||'품명')+'_디자인확인서',
+    signBox:dcSignBoxRect(),
     makeCanvas:function(){return sendCanvasOf('docEl');}});
 }
 
