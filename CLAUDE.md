@@ -399,7 +399,8 @@
 - 처리 = 맥미니 엣지 함수 `sign`(원본 `edge/sign/index.ts` → `supabase/volumes/functions/sign/`, 고치면 `docker restart supabase-edge-functions`): view(열람 횟수) / sign(원본 지문 다시 확인 → `signature.png` 저장 → status pending일 때만 signed) / change. 서명·수정 요청 시 요청한 직원에게 앱 푸시(`api/send-push`의 `x-summary-secret` 경로)
 - DB 트리거: 서명 → 같은 `source_doc_number` 국내 프로젝트 `checks.design`=true · 채널 '전자서명' · 날짜 + 상담 타임라인 기록 / 수정 요청 → 타임라인에 고객 글. 디자인확인서를 고쳐 저장하면(`confirmations` 변경) 대기 중 요청은 void(고객 화면 '문서가 수정됨')
 - 서명본 = 원본 + 서명 그림을 `sign-render.js`(`KlpSign.compose`)가 그때그때 합성 — '확인 서명' 칸 위치는 문서 생성기 `dcSignBoxRect`(`#dcSignBox`, 문서 대비 비율)가 보낸 `sign_box`. 아래 띠에 서명자·시각·확인코드. PDF 2쪽 = '전자서명 확인서'(`KlpSign.certificate`: 열람·서명 시각, 기기, 원본·서명 지문). 대시보드가 처음 그릴 때 `signed.jpg`도 버킷에 남김(덮어쓰기 불가)
-- 상태 줄(`signRenderStatus`): 서명 대기(열람 n번) · 링크 복사·다시 보내기·요청 취소 / 수정 요청(고객 글) / 서명 완료(서명본 JPG·PDF). 요청은 30일 뒤 만료
+- 상태 줄(`signRenderStatus`): 서명 대기(열람 n번) · 링크 복사·다시 보내기·요청 취소 / 수정 요청(고객 글) / 서명 완료('컨펌받은 디자인확인서 보기'). 요청은 30일 뒤 만료
+- **원본은 덮어쓰지 않음 (2026-12-09 현호님 요청)**: 상담 국내 진행 카드 문서 칸이 3개 — 디자인확인서 | 작업요청서(해외면 해외 PO) | **컨펌받은 디자인확인서**(`sg`, `inqSignTileState`: 서명 전·서명 대기(열람 수)·수정 요청은 점선 칸 → 누르면 디자인확인서를 열어 서명 요청, 서명 완료면 합성 그림 → `signViewSigned` 창에서 JPG·PDF(확인서 포함) `signDownload`). 서명 상태는 상담을 열 때마다 새로 읽음(`_inqSignRow`), 작은 그림은 `_signThumb`
 - ⚠️ 서명 IP는 기록 안 됨: 맥 Docker Desktop이 바깥 주소를 내부 주소로 바꿔 넘겨서 엣지 함수가 사설 IP는 버림. 시각·기기·지문으로 기록
 
 ## 문서 생성기 (DC/WR) 연동

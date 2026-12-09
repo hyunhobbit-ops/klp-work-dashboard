@@ -25793,6 +25793,11 @@ async function inqDealAction(x, act, btn) {
         else { await transferGroupToDomestic(gi); }
         return;
     }
+    if (kind === 'sg') {
+        const r = row && row.source_doc_number ? _inqSignRow.get(row.source_doc_number) : null;
+        if (r && r.status === 'signed') { await signViewSigned(r); return; }
+        return inqDealAction(x, 'dc:' + idStr, btn);   // 서명 전 → 디자인확인서를 열어 서명 요청·상태 확인
+    }
     if (kind === 'wr' && isOvsProject(row)) return inqDealAction(x, 'po:' + idStr, btn);
     if (kind === 'dc' || kind === 'wr') {
         // 이미 만든 문서는 보기 화면으로 (편집·덮어쓰기 확인 없이), 없을 때만 만들기
@@ -25887,7 +25892,7 @@ function inqRenderProjs(x) {
             <button class="inq-mini" data-act="ps:${p.id}" title="시계 제작 주문 내부 문서 — 있으면 보기, 없으면 만들기">🕐 제작진행표</button>
             <button class="inq-mini" data-act="open:${p.id}">국내에서 보기</button>
           </div>
-          <div class="inq-pj-docs">${['dc', isOvsProject(p) ? 'po' : 'wr'].map(k => inqDocTileHtml(p, k)).join('')}</div>
+          <div class="inq-pj-docs">${['dc', isOvsProject(p) ? 'po' : 'wr', 'sg'].map(k => inqDocTileHtml(p, k)).join('')}</div>
           ${xsClean(p.extra_suppliers).length ? `<div class="inq-pj-xs"><span>🏭 추가 공급처</span>${xsClean(p.extra_suppliers).map(s => `<button class="inq-mini" data-act="xwr:${p.id}:${escHtml(s.k)}" title="${escHtml(s.name)} 작업요청서 — 있으면 보기, 없으면 만들기">📋 ${escHtml(s.name)}${s.item ? ' · ' + escHtml(s.item) : ''}</button>`).join('')}</div>` : ''}
           <div class="inq-pj-checks">${CHECK_ITEMS.map(it => {
               const on = !!(p.checks && p.checks[it.key]);
@@ -25907,9 +25912,24 @@ function inqRenderProjs(x) {
 
 // ---------- 국내 진행 카드의 디자인확인서·작업요청서 미리보기 (누르면 크게 = viewSavedDoc) ----------
 const _inqDocNum = new Map();   // 'dc:DC번호' / 'wr:DC번호' → 저장된 문서번호(없으면 null)
-const INQ_DOC_LABEL = { dc: '디자인확인서', wr: '작업요청서', po: '해외 PO' };
+const INQ_DOC_LABEL = { dc: '디자인확인서', wr: '작업요청서', po: '해외 PO', sg: '컨펌받은 디자인확인서' };
+const _inqSignRow = new Map();   // 디확 문서번호 → 가장 최근 서명 요청 (없으면 null)
+const _signThumb = new Map();    // 서명 요청 id → 작은 그림
+function inqSignTileState(p) {
+    if (!p.source_doc_number) return { st: 'needdc' };
+    if (!_inqSignRow.has(p.source_doc_number)) return { st: 'loading' };
+    const r = _inqSignRow.get(p.source_doc_number);
+    if (!r || r.status === 'cancelled' || r.status === 'void') return { st: 'sgnone' };
+    if (r.status === 'pending') return { st: 'sgwait', r };
+    if (r.status === 'change_requested') return { st: 'sgchg', r };
+    const th = _signThumb.get(r.id);
+    if (th) return { st: 'img', src: th };
+    if (th === null) return { st: 'err' };
+    return { st: 'loading' };
+}
 function inqDocCacheKey(p, kind) { return kind === 'po' ? 'po:' + p.id : kind + ':' + p.source_doc_number; }
 function inqDocTileState(p, kind) {
+    if (kind === 'sg') return inqSignTileState(p);
     if (kind !== 'po' && !p.source_doc_number) return { st: kind === 'wr' ? 'needdc' : 'empty' };
     const ck = inqDocCacheKey(p, kind);
     if (!_inqDocNum.has(ck)) return { st: 'loading' };
@@ -25925,12 +25945,15 @@ function inqDocTileInner(kind, t) {
     if (t.st === 'img') return `<img src="${t.src}" alt="${label} 미리보기"><span class="inq-doc-lb">${label}</span>`;
     if (t.st === 'empty') return `<div class="inq-doc-ph"><b>＋</b>${label} 만들기</div>`;
     if (t.st === 'needdc') return `<div class="inq-doc-ph"><b>＋</b>${label}<em>디자인확인서를 먼저 만들어주세요</em></div>`;
+    if (t.st === 'sgnone') return `<div class="inq-doc-ph"><b>✍️</b>${label}<em>아직 서명 전 · 눌러서 서명 요청</em></div>`;
+    if (t.st === 'sgwait') return `<div class="inq-doc-ph"><b>⏳</b>서명 기다리는 중<em>${t.r.viewed_at ? `고객 열람 ${t.r.view_count}번` : '고객이 아직 안 열어 봄'}</em></div>`;
+    if (t.st === 'sgchg') return `<div class="inq-doc-ph sg-chg"><b>✏️</b>고객 수정 요청<em>${escHtml((t.r.change_note || '').slice(0, 40))}</em></div>`;
     if (t.st === 'err') return `<div class="inq-doc-ph">미리보기를 못 그렸어요<em>눌러서 열기</em></div><span class="inq-doc-lb">${label}</span>`;
     return `<div class="inq-doc-ph"><i class="inq-doc-spin"></i>불러오는 중…</div><span class="inq-doc-lb">${label}</span>`;
 }
 function inqDocTileHtml(p, kind) {
     const t = inqDocTileState(p, kind);
-    const empty = t.st === 'empty' || t.st === 'needdc';
+    const empty = ['empty', 'needdc', 'sgnone', 'sgwait', 'sgchg'].includes(t.st);
     return `<button type="button" class="inq-doc-th ${empty ? 'empty' : ''}" data-act="${kind}:${p.id}" data-doctile="${kind}:${p.id}"
         title="${INQ_DOC_LABEL[kind]}${empty ? ' 만들기' : ' — 누르면 크게 보기'}">${inqDocTileInner(kind, t)}</button>`;
 }
@@ -25938,7 +25961,7 @@ function inqSetDocTile(p, kind) {
     const b = document.querySelector(`#inqProjs [data-doctile="${kind}:${p.id}"]`);
     if (!b) return;
     const t = inqDocTileState(p, kind);
-    b.classList.toggle('empty', t.st === 'empty' || t.st === 'needdc');
+    b.classList.toggle('empty', ['empty', 'needdc', 'sgnone', 'sgwait', 'sgchg'].includes(t.st));
     b.innerHTML = inqDocTileInner(kind, t);
 }
 async function inqFillDocTiles(x) {
@@ -25956,6 +25979,24 @@ async function inqFillDocTiles(x) {
         try { await getSavedDoc(num, INQ_DOC_LABEL[kind]); }
         catch (e) { console.warn('문서 미리보기 실패', num, e); _savedDocFail.add(num); }
         inqSetDocTile(p, kind);
+    }
+    // 세 번째 칸: 컨펌받은 디자인확인서 (서명 요청 상태는 열 때마다 새로 읽음)
+    for (const p of projs) {
+        if (_inqSel !== x.id || !p.source_doc_number || !window.KlpSign) continue;
+        let r = null;
+        try { r = await signLatest(p.source_doc_number); } catch (e) { console.warn('서명 상태 조회 실패', e); r = null; }
+        _inqSignRow.set(p.source_doc_number, r);
+        inqSetDocTile(p, 'sg');
+        if (r && r.status === 'signed' && !_signThumb.has(r.id)) {
+            try {
+                const { canvas } = await signComposeFor(r);
+                const k = 360 / canvas.width, t = document.createElement('canvas');
+                t.width = 360; t.height = Math.round(canvas.height * k);
+                t.getContext('2d').drawImage(canvas, 0, 0, t.width, t.height);
+                _signThumb.set(r.id, t.toDataURL('image/jpeg', 0.8));
+            } catch (e) { console.warn('컨펌본 미리보기 실패', e); _signThumb.set(r.id, null); }
+            inqSetDocTile(p, 'sg');
+        }
     }
 }
 
@@ -26526,13 +26567,43 @@ async function signRenderStatus(ov, docNumber, d, opts, x) {
         box.innerHTML = `<span class="dvs-chip green">✅ 서명 완료</span>
           <span class="dvs-t"><b>${escHtml(r.signer_name || '')}</b> · ${signMd(r.signed_at)} · ${({ draw: '직접 그림', stamp: '도장', type: '이름 입력' })[r.signer_method] || ''}</span>
           <span class="inq-spacer"></span>
-          <button data-v="sg-jpg">서명본 JPG</button><button data-v="sg-pdf" class="primary">서명본 PDF (확인서 포함)</button>`;
-        try {
-            const { canvas } = await signComposeFor(r);
-            const img = ov.querySelector('.docview-body img');
-            if (img && document.body.contains(ov)) img.src = canvas.toDataURL('image/jpeg', 0.9);
-        } catch (e) { console.error('서명본 그리기 실패', e); showToast('서명본을 그리지 못했어요: ' + e.message); }
+          <button data-v="sg-view" class="primary">컨펌받은 디자인확인서 보기</button>`;
     }
+}
+
+// 컨펌받은 디자인확인서 = 원본 + 고객 서명 (원본 디자인확인서 칸은 그대로 두고 따로 보여 줌)
+async function signViewSigned(r) {
+    if (!window.KlpSign) { showToast('새로고침 후 다시 해 주세요'); return; }
+    showToast('컨펌받은 디자인확인서 불러오는 중…');
+    let canvas;
+    try { ({ canvas } = await signComposeFor(r)); }
+    catch (e) { console.error(e); showToast('서명본을 그리지 못했어요: ' + e.message); return; }
+    document.getElementById('docViewOverlay')?.remove();
+    const ov = document.createElement('div');
+    ov.id = 'docViewOverlay';
+    ov.className = 'docview';
+    ov.innerHTML = `
+      <div class="docview-bar">
+        <b>컨펌받은 디자인확인서 <em>${escHtml(r.doc_number)}</em></b>
+        <span class="docview-t">${escHtml(r.title || '')}</span>
+        <div class="inq-spacer"></div>
+        <button data-v="jpg">JPG</button>
+        <button data-v="pdf" class="primary">PDF (확인서 포함)</button>
+        <button data-v="close" aria-label="닫기">✕</button>
+      </div>
+      <div class="docview-sign"><span class="dvs-chip green">✅ 서명 완료</span>
+        <span class="dvs-t"><b>${escHtml(r.signer_name || '')}</b> · ${signMd(r.signed_at)} · ${({ draw: '직접 그림', stamp: '도장', type: '이름 입력' })[r.signer_method] || ''}</span></div>
+      <div class="docview-body"><img src="${canvas.toDataURL('image/jpeg', 0.9)}" alt="컨펌받은 디자인확인서"></div>`;
+    document.body.appendChild(ov);
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', onKey, true);
+    ov.addEventListener('click', e => {
+        if (e.target === ov || e.target.classList.contains('docview-body')) { close(); return; }
+        const v = e.target.closest('[data-v]')?.dataset.v;
+        if (v === 'close') close();
+        else if (v === 'jpg' || v === 'pdf') signDownload(r, v);
+    });
 }
 
 async function signRequestStart(ov, docNumber, d, opts, x) {
@@ -26595,10 +26666,20 @@ async function signAction(ov, a, docNumber, d, opts, x) {
         if (error) { showToast('취소 실패: ' + error.message); return; }
         showToast('서명 요청을 취소했어요');
         signRenderStatus(ov, docNumber, d, opts, x);
+    } else if (a === 'view') {
+        signViewSigned(r);
     } else if (a === 'jpg' || a === 'pdf') {
+        await signDownload(r, a);
+    }
+}
+function signFileBase(r) {
+    return [r.doc_number, r.client_name, '디자인확인서_컨펌본'].filter(Boolean).join('_').replace(/[\\/:*?"<>|·]/g, ' ').replace(/\s+/g, '_');
+}
+async function signDownload(r, a) {
+    {
         try {
             const { canvas, sigImg } = await signComposeFor(r);
-            const base = (opts.fileBase || '디자인확인서') + '_서명본';
+            const base = signFileBase(r);
             if (a === 'jpg') {
                 const el = document.createElement('a'); el.href = canvas.toDataURL('image/jpeg', 0.92); el.download = base + '.jpg'; el.click();
                 return;
