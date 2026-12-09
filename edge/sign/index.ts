@@ -83,11 +83,12 @@ async function push(targets: string[], title: string, body: string) {
     const secret = rows && rows[0] && rows[0].value
     if (!secret) return
     const names = targets.filter(Boolean)
-    await fetch(`${SITE}/api/send-push`, {
+    const r = await fetch(`${SITE}/api/send-push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-summary-secret': String(secret) },
       body: JSON.stringify({ title, body, url: '/', targets: names.length ? names : undefined }),
     })
+    if (!r.ok) console.error('push 실패', r.status, (await r.text()).slice(0, 200))
   } catch (e) {
     console.error('push 실패', e)
   }
