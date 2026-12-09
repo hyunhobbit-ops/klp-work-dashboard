@@ -26423,7 +26423,8 @@ async function viewSavedDoc(docNumber, label, x) {
         const onKey = e => { if (e.key === 'Escape' && !document.getElementById('skWrap')) { e.stopPropagation(); close(); } };
         document.addEventListener('keydown', onKey, true);
         ov.addEventListener('click', e => {
-            if (e.target === ov) { close(); return; }
+            // 문서 바깥 빈 곳(어두운 바탕)을 누르면 닫기 — 그림 칸(.docview-body)이 화면을 덮고 있어 그 칸도 포함
+            if (e.target === ov || e.target.classList.contains('docview-body')) { close(); return; }
             const b = e.target.closest('[data-v]');
             if (!b) return;
             const v = b.dataset.v;
