@@ -23704,8 +23704,9 @@ function tpSetView(v) {
 }
 
 function tpInitView() {
-    let v = 'inq';
-    try { v = localStorage.getItem('tp_view') || 'inq'; } catch (_) {}
+    // 메뉴로 들어오면 항상 '한눈에' (2026-12-09 현호님 요청). 다른 화면에서 특정 상담·견적을 열 때만 tp_next로 한 번 바꿈
+    let v = 'board';
+    try { const n = sessionStorage.getItem('tp_next'); if (n) { v = n; sessionStorage.removeItem('tp_next'); } } catch (_) {}
     if (v === 'quote') inqLoad();     // 목록 화면이어도 상단 건수는 보여준다
     tpSetView(v);
     tpMaybeAutoTour();   // 처음 들어온 사람에게 사용법 안내 한 번
@@ -26818,11 +26819,11 @@ async function renderClientHistory(c) {
 
     box.querySelectorAll('[data-hinq]').forEach(tr => tr.addEventListener('click', () => {
         _inqSel = Number(tr.dataset.hinq); _inqFilter = 'all';
-        try { localStorage.setItem('tp_view', 'inq'); } catch (_) {}
+        try { sessionStorage.setItem('tp_next', 'inq'); } catch (_) {}
         closeModal(); switchTab('projects-temp');
     }));
     box.querySelectorAll('[data-hquote]').forEach(tr => tr.addEventListener('click', () => {
-        try { localStorage.setItem('tp_view', 'quote'); } catch (_) {}
+        try { sessionStorage.setItem('tp_next', 'quote'); } catch (_) {}
         closeModal(); switchTab('projects-temp');
         const g = groups[Number(tr.dataset.hquote)];
         setTimeout(() => { const gi = g ? inqQuoteGroupIndexOf(g.key) : -1; if (gi >= 0) openTempQuote(gi); }, 400);
@@ -27795,7 +27796,7 @@ function mOpenFull(kind, id) {
     mSetFull(true);
     try {
         if (kind === 'inq') {
-            try { localStorage.setItem('tp_view', 'inq'); } catch (_) {}
+            try { sessionStorage.setItem('tp_next', 'inq'); } catch (_) {}
             _inqSel = id;
             switchTab('projects-temp');
         } else if (kind === 'proj') {

@@ -289,7 +289,7 @@
 - 2단계(`api/meeting-summarize.js`, AI 정리), 3단계(`api/meeting-transcribe.js`, 녹음 전사)는 미구현
 
 ## 상담 관리 (메뉴 "상담·견적" 안, 탭 id는 그대로 projects-temp) — migration 035
-- **목적**: 문의 접수부터 수주/실패까지 상담 과정(고객 말·우리 답변·내부 메모)을 남김. 메뉴를 늘리지 않으려고 `tab-projects-temp` 상단 전환 `상담 관리 | 견적 목록`(`tpSetView`, 마지막 선택 localStorage `tp_view`)
+- **목적**: 문의 접수부터 수주/실패까지 상담 과정(고객 말·우리 답변·내부 메모)을 남김. 메뉴를 늘리지 않으려고 `tab-projects-temp` 상단 전환 `상담 관리 | 견적 목록`(`tpSetView`). **메뉴로 들어오면 항상 '한눈에'**(2026-12-09 현호님 요청, `tpInitView`) — 다른 화면에서 특정 상담·견적을 열 땐 sessionStorage `tp_next`('inq'|'quote')로 한 번만 바꿈
 - **테이블**: `inquiries`(상담 건: client, status 신규/상담중/견적발송/수주/보류/실패, next_action+date, fail_reason 등), `inquiry_logs`(direction in/out/memo/system, channel, body, image base64), `projects_temp.inquiry_id`(견적 품목 → 상담 연결). 둘 다 회사 스코프 RLS + set_company_id 트리거
 - **자동 흐름**: 우리 첫 답변 → 신규→상담중 / 견적 품목 추가(`inqOnQuoteAdded`) → 견적발송 / `transferGroupToDomestic` 이관(`inqOnTransferred`) → 수주. 상태 변경은 모두 system 로그로 남음
 - **견적 연결**: 상담 상세의 '이 상담으로 견적 작성'(`inqStartQuote` → `_inqPendingLink`, 견적 목록 상단 배너) 또는 `🔗 기존 견적 연결`(2026-10-07: 지금 할 일·연결된 견적 카드 버튼 → `inqOpenQuoteLinkPicker` 고르기 창, 후보 `inqLinkCands` = 상담 미연결 견적 묶음(날짜+매출처), `clientNameKey`로 같은 거래처((주)·띄어쓰기 무시)가 위, 검색으로 다른 거래처 견적도 — 거래처가 다르면 확인 후 `inqLinkGroup(id, date, client)`). 예전 셀렉트는 이름이 글자까지 같아야 떠서 '더모아커머스'/'더모아 커머스' 같은 견적이 안 보였음. 묶음 안 품목 추가는 묶음의 inquiry_id를 따라감. 견적 목록 매출처 칸에 '상담 보기' 칩
@@ -354,7 +354,7 @@
 - 앱: `createDocFromProject`가 문서 만들기 전에 DB에서 납기·배송 최신값을 다시 읽음 (전역 `projects`가 낡았을 수 있어서)
 - **상담 화면 디확·작지 버튼 = 보기**: 국내 진행 카드·지금 할 일의 `dc:`/`wr:`는 저장된 문서가 있으면 `viewSavedDoc`(숨은 iframe `#render-`로 그린 이미지 + 보내기·PDF·JPG·편집 버튼, 편집은 `doc-generator.html#edit-문서번호`), 없을 때만 `createDocFromProject`(만들기). 문서번호 찾기는 `inqSavedDocNumber`, iframe 로드는 `loadSavedDocOpts` 공용
 - **국내 진행 카드 미리보기 2칸 (2026-10-06)**: 품목마다 `디자인확인서 | 작업요청서` 그림 칸(`inqDocTileHtml`, A4 비율, 없으면 점선 '＋ 만들기'). 누르면 `viewSavedDoc` 크게 보기. 그림은 `getSavedDoc(문서번호)`가 숨은 iframe 하나로 **차례대로**(`_docFrameChain`) 그려 `_savedDocCache`(원본 jpg + 작은 그림 + 보내기 opts, opts.makeCanvas는 원본 jpg에서 다시 만듦 → iframe 지워도 보내기 됨)에 기억 — 보기·보내기·미리보기 모두 이걸 씀(페이지 새로고침 전까지). WR 문서번호는 `_inqDocNum`에 기억. 채우기는 `inqFillDocTiles`(상담 바뀌면 중단)
-- **작업요청서 납기일 → 출고 확인 할 일 (migration 054)**: `confirmations_wr_ship_todo` 트리거 — 작업요청서(status '작업요청서')에 납기일이 있으면, DC번호(문서번호 앞 두 마디)로 연결된 국내 프로젝트의 상담에 `inquiry_todos` "(공급처) 출고 확인하기"(due=납기일, 담당=상담 '우리 담당' → 없으면 WR 요청자 이름) + 그 사람 `daily_tasks`([거래처] …, label 회사 업무) + 상담 타임라인 자동 기록 + `next_action` 요약 갱신. 같은 WR은 `inquiry_todos.source_key='wr-ship:문서번호'`로 한 번만, 납기일 바꾸면 날짜가 따라감(완료 전만). 기존 WR은 소급 안 함
+- **작업요청서 납기일 → 출고 확인 할 일 (migration 054) — ⛔ 2026-12-09 중지(migration 091, 트리거 disable, 현호님: 잘 안 씀)**: `confirmations_wr_ship_todo` 트리거 — 작업요청서(status '작업요청서')에 납기일이 있으면, DC번호(문서번호 앞 두 마디)로 연결된 국내 프로젝트의 상담에 `inquiry_todos` "(공급처) 출고 확인하기"(due=납기일, 담당=상담 '우리 담당' → 없으면 WR 요청자 이름) + 그 사람 `daily_tasks`([거래처] …, label 회사 업무) + 상담 타임라인 자동 기록 + `next_action` 요약 갱신. 같은 WR은 `inquiry_todos.source_key='wr-ship:문서번호'`로 한 번만, 납기일 바꾸면 날짜가 따라감(완료 전만). 기존 WR은 소급 안 함
 
 ## 마진계산기 (편의성 그룹)
 - **목적**: 원가 항목들과 판매가를 입력해 마진/마진율을 계산. 기존 엑셀 양식(이니셜D 시계 굿즈 기준)을 발전시킨 자유형 구조
